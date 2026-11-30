@@ -23,6 +23,7 @@ DEFAULTS: dict[str, Any] = {
     "lots": 2,                   # la posizione e' divisa in questi lotti (1-3)
     "tp1_r": 1.0,                # il primo lotto si chiude quando il guadagno vale questo multiplo del rischio
     "be_after_tp1": True,        # dopo il primo lotto lo stop va a pareggio
+    "rank_on": False,            # classifica delle occasioni: con pochi posti liberi apre prima le migliori
     "streak_pause": 3,           # dopo N perdite di fila il bot si ferma per qualche ora
     "streak_pause_h": 6,
     # --- pre-analisi: il bot scandaglia tutte le coppie USDC di Bybit e sceglie le migliori ---

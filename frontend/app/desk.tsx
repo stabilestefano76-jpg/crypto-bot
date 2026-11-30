@@ -211,6 +211,11 @@ export default function DeskScreen() {
             <Text style={styles.line}>Stop a pareggio dopo il primo lotto</Text>
             <Switch value={st.config.be_after_tp1} disabled={busy} onValueChange={(v) => setAuto({ be_after_tp1: v })} testID="desk-be-switch" />
           </View>
+          <View style={styles.row}>
+            <Text style={styles.line}>Classifica delle occasioni</Text>
+            <Switch value={!!st.config.rank_on} disabled={busy} onValueChange={(v) => setAuto({ rank_on: v })} testID="desk-rank-switch" />
+          </View>
+          <Text style={styles.note}>Se ci sono più occasioni che posti liberi, il bot apre prima quelle che promettono più guadagno netto per ogni ora in cui il capitale resta bloccato. Spento = apre le prime che trova.</Text>
           <Pressable style={[styles.btn, { opacity: busy || !af ? 0.4 : 1 }]} disabled={busy || !af} onPress={saveAutoNums}>
             <Text style={styles.btnText}>Salva impostazioni</Text>
           </Pressable>
