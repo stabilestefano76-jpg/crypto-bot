@@ -11,6 +11,8 @@ DEFAULTS: dict[str, Any] = {
     "max_leverage": 3.0,     # leva massima che il bot ti suggerisce
     "funding_day_pct": 0.03, # costo di tenere aperta una posizione con leva/short, % al giorno (stima)
     "max_open": 3,
+    "stop_struct": False,        # stop oltre la struttura (ultimo massimo/minimo di 30 ore) invece del limite di 2,5 ATR
+    "stop_max_atr": 4.0,         # con lo stop strutturale: distanza massima dello stop, in ATR
     "max_same_dir": 3,           # massimo di posizioni aperte nella STESSA direzione (long o short)
     # --- apertura automatica e gestione del rischio totale ---
     "auto_enabled": False,       # il bot apre da solo quando tutto e' d'accordo
@@ -33,7 +35,7 @@ DEFAULTS: dict[str, Any] = {
     "scan_min_volume": 100000.0, # volume minimo nelle ultime 24 ore (USDC) per essere considerata
     "scan_every_min": 60,        # ogni quanto rifa' la scansione (minuti)
 }
-CFG_LIMITS = {"risk_pct": (0.1, 3.0), "max_leverage": (1.0, float(MAX_LEVERAGE)), "funding_day_pct": (0.0, 1.0), "max_open": (1, 6), "max_same_dir": (1, 6),
+CFG_LIMITS = {"risk_pct": (0.1, 3.0), "max_leverage": (1.0, float(MAX_LEVERAGE)), "funding_day_pct": (0.0, 1.0), "max_open": (1, 6), "stop_max_atr": (2.5, 8.0), "max_same_dir": (1, 6),
               "auto_leverage": (1.0, float(MAX_LEVERAGE)), "auto_risk_pct": (0.1, 3.0), "max_total_risk_pct": (0.5, 15.0),
               "daily_loss_pct": (0.5, 15.0), "max_trades_day": (1, 20), "cooldown_min": (0, 1440), "lots": (1, 3),
               "tp1_r": (0.3, 3.0), "streak_pause": (1, 10), "streak_pause_h": (1, 48),
@@ -139,20 +141,25 @@ def liquidation_price(side: str, entry: float, lev: float) -> Optional[float]:
 
 def risk_plan(side: str, price: float, candles_1h: list[list[float]], atr_val: float, *, capital: float, risk_pct: float,
               leverage: float, fee_pct: float, funding_day_pct: float, max_leverage: float,
-              max_loss_usdc: Optional[float] = None, hold_days: float = 2.0, target_atr: float = 4.0) -> dict[str, Any]:
+              max_loss_usdc: Optional[float] = None, hold_days: float = 2.0, target_atr: float = 4.0,
+              max_stop_atr: float = 2.5, lookback: int = 20) -> dict[str, Any]:
     """Stop, obiettivo, importo, margine, liquidazione e leva consigliata."""
-    lows = [c[4] for c in candles_1h[-20:]]
-    highs = [c[3] for c in candles_1h[-20:]]
-    # stop = ultimo minimo/massimo di 20 candele, ma sempre tra 1,5 e 2,5 volte l'ATR dal prezzo
-    # (ne' troppo stretto, ne' cosi' lontano da rendere il rischio/rendimento inutile)
+    lows = [c[4] for c in candles_1h[-lookback:]]
+    highs = [c[3] for c in candles_1h[-lookback:]]
+    # stop = ultimo minimo/massimo delle ultime candele, ma sempre tra 1,5 ATR e 'max_stop_atr' ATR dal prezzo
+    # (di base 2,5: ne' troppo stretto, ne' cosi' lontano da rendere il rischio/rendimento inutile).
+    # Con lo stop strutturale il limite sale (di base 4 ATR): l'obiettivo si allontana per tenere almeno 1,6 volte il rischio.
+    wide = max_stop_atr > 2.5
     if side == "long":
         d = price - (min(lows) - 0.2 * atr_val)
-        d = max(1.5 * atr_val, min(d, 2.5 * atr_val))
-        stop, target = price - d, price + target_atr * atr_val
+        d = max(1.5 * atr_val, min(d, max_stop_atr * atr_val))
+        tdist = max(target_atr * atr_val, 1.6 * d if wide else 0.0)
+        stop, target = price - d, price + tdist
     else:
         d = (max(highs) + 0.2 * atr_val) - price
-        d = max(1.5 * atr_val, min(d, 2.5 * atr_val))
-        stop, target = price + d, price - target_atr * atr_val
+        d = max(1.5 * atr_val, min(d, max_stop_atr * atr_val))
+        tdist = max(target_atr * atr_val, 1.6 * d if wide else 0.0)
+        stop, target = price + d, price - tdist
     risk_dist = abs(price - stop) / price          # frazione
     gain_dist = abs(target - price) / price
     lev = max(1.0, min(float(leverage), float(MAX_LEVERAGE)))

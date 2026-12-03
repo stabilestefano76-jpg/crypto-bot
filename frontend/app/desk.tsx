@@ -50,7 +50,7 @@ export default function DeskScreen() {
       setAf((c) => c ?? {
         auto_leverage: String(s.config.auto_leverage), auto_risk_pct: String(s.config.auto_risk_pct),
         max_total_risk_pct: String(s.config.max_total_risk_pct), daily_loss_pct: String(s.config.daily_loss_pct),
-        max_trades_day: String(s.config.max_trades_day), max_open: String(s.config.max_open), max_same_dir: String(s.config.max_same_dir ?? 3), lots: String(s.config.lots), tp1_r: String(s.config.tp1_r),
+        max_trades_day: String(s.config.max_trades_day), max_open: String(s.config.max_open), stop_max_atr: String(s.config.stop_max_atr ?? 4), max_same_dir: String(s.config.max_same_dir ?? 3), lots: String(s.config.lots), tp1_r: String(s.config.tp1_r),
         cooldown_min: String(s.config.cooldown_min), scan_top: String(s.config.scan_top), scan_pool: String(s.config.scan_pool),
         scan_min_volume: String(s.config.scan_min_volume), scan_every_min: String(s.config.scan_every_min),
       });
@@ -203,6 +203,7 @@ export default function DeskScreen() {
           {autoField("Perdita massima al giorno (% del capitale, da 0,5 a 15)", "daily_loss_pct")}
           {autoField("Aperture automatiche al giorno (massimo, da 1 a 20)", "max_trades_day")}
           {autoField("Posizioni aperte insieme (massimo, da 1 a 6)", "max_open")}
+          {autoField("Stop strutturale: distanza massima dello stop (in ATR, da 2,5 a 8)", "stop_max_atr")}
           {autoField("Massimo nella stessa direzione (long o short, da 1 a 6)", "max_same_dir")}
           {autoField("Lotti (1-3)", "lots")}
           {autoField("Primo lotto chiuso quando il guadagno vale (volte il rischio, da 0,3 a 3)", "tp1_r")}
@@ -211,6 +212,11 @@ export default function DeskScreen() {
             <Text style={styles.line}>Stop a pareggio dopo il primo lotto</Text>
             <Switch value={st.config.be_after_tp1} disabled={busy} onValueChange={(v) => setAuto({ be_after_tp1: v })} testID="desk-be-switch" />
           </View>
+          <View style={styles.row}>
+            <Text style={styles.line}>Stop strutturale (oltre l'ultimo massimo/minimo)</Text>
+            <Switch value={!!st.config.stop_struct} disabled={busy} onValueChange={(v) => setAuto({ stop_struct: v })} testID="desk-struct-switch" />
+          </View>
+          <Text style={styles.note}>Acceso: lo stop va oltre l'ultimo massimo (short) o minimo (long) delle ultime 30 ore, fino alla distanza massima qui sotto, così un ritracciamento che non rompe la struttura non lo prende. L'importo si riduce da solo per tenere lo stesso rischio, e l'obiettivo si allontana (almeno 1,6 volte il rischio). Vale per le nuove operazioni; quelle già aperte non cambiano.</Text>
           <View style={styles.row}>
             <Text style={styles.line}>Classifica delle occasioni</Text>
             <Switch value={!!st.config.rank_on} disabled={busy} onValueChange={(v) => setAuto({ rank_on: v })} testID="desk-rank-switch" />

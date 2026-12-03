@@ -7432,7 +7432,8 @@ async def _desk_build(symbol: str, leverage: float, risk_pct: float, dc: dict[st
     for side in ("long", "short"):
         pl = _desk_risk_plan(side, price, frames["1h"], a1, capital=float(dc["capital"]), risk_pct=risk_pct, leverage=leverage,
                           fee_pct=_desk_fee(cfg), funding_day_pct=float(dc["funding_day_pct"]), max_leverage=float(dc["max_leverage"]),
-                          max_loss_usdc=s["max_loss_usdc"] if s["check_max_loss"] else None)
+                          max_loss_usdc=s["max_loss_usdc"] if s["check_max_loss"] else None,
+                          max_stop_atr=(float(dc.get("stop_max_atr") or 4.0) if dc.get("stop_struct") else 2.5), lookback=(30 if dc.get("stop_struct") else 20))
         _, info = await _desk_fill(symbol, "buy" if side == "long" else "sell", price, cfg,
                                       quote_budget=pl["notional"] if side == "long" else None,
                                       base_qty=None if side == "long" else pl["notional"] / price)
@@ -7829,7 +7830,7 @@ async def desk_set_config(body: dict[str, Any]) -> dict[str, Any]:
                 if not (lo <= v <= hi):
                     raise ValueError("%s deve stare tra %g e %g." % (k, lo, hi))
                 new[k] = int(v) if k in DK.INT_KEYS else v
-        for k in ("auto_enabled", "be_after_tp1", "scan_enabled", "rank_on"):
+        for k in ("auto_enabled", "be_after_tp1", "scan_enabled", "rank_on", "stop_struct"):
             if k in body:
                 new[k] = bool(body[k])
         if "capital" in body:
