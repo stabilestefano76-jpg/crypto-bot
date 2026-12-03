@@ -11,6 +11,7 @@ DEFAULTS: dict[str, Any] = {
     "max_leverage": 3.0,     # leva massima che il bot ti suggerisce
     "funding_day_pct": 0.03, # costo di tenere aperta una posizione con leva/short, % al giorno (stima)
     "max_open": 3,
+    "fvg_hold": False,           # tiene aperta l'operazione se il ritracciamento chiude prima del 50% del FVG
     "stop_struct": False,        # stop oltre la struttura (ultimo massimo/minimo di 30 ore) invece del limite di 2,5 ATR
     "stop_max_atr": 4.0,         # con lo stop strutturale: distanza massima dello stop, in ATR
     "max_same_dir": 3,           # massimo di posizioni aperte nella STESSA direzione (long o short)
@@ -208,6 +209,39 @@ def pnl(side: str, entry: float, exit_: float, qty: float, fee_pct: float, fundi
     gross = (exit_ - entry) * qty if side == "long" else (entry - exit_) * qty
     fees = (entry * qty + exit_ * qty) * fee_pct / 100.0
     return max(-margin, gross - fees - funding_usdc)
+
+
+def fvg_ref(side: str, candles: list[list[float]], price: float, lookback: int = 40) -> Optional[dict[str, float]]:
+    """FVG di riferimento sul grafico a 1 ora (solo candele chiuse; candela = [t, ?, chiusura, massimo, minimo]).
+    Short: ultimo buco ribassista (minimo di k-2 sopra massimo di k) che sta sopra il prezzo, con il 50% ancora sopra.
+    Long: ultimo buco rialzista sotto il prezzo, con il 50% ancora sotto. None se non c'e'."""
+    cs = candles[:-1][-(lookback + 2):]
+    for k in range(len(cs) - 1, 1, -1):
+        if side == "short":
+            lo, hi = cs[k][3], cs[k - 2][4]
+            if hi > lo:
+                mid = (lo + hi) / 2.0
+                if mid > price:
+                    return {"lo": lo, "hi": hi, "mid": mid}
+        else:
+            lo, hi = cs[k - 2][3], cs[k][4]
+            if hi > lo:
+                mid = (lo + hi) / 2.0
+                if mid < price:
+                    return {"lo": lo, "hi": hi, "mid": mid}
+    return None
+
+
+def fvg_hold(side: str, mid: float, last_close: float, cur: float, stop: float, fill: float, emergency_r: float = 1.5) -> bool:
+    """True = lo stop e' stato toccato ma e' solo un ritracciamento: tieni aperto. Conta la CHIUSURA dell'ultima candela a 1 ora."""
+    d = abs(stop - fill)
+    if side == "short":
+        if cur >= fill + emergency_r * d:
+            return False
+        return last_close <= mid
+    if cur <= fill - emergency_r * d:
+        return False
+    return last_close >= mid
 
 
 def exit_hit(side: str, cur: float, stop: float, target: float, liq: Optional[float]) -> Optional[str]:

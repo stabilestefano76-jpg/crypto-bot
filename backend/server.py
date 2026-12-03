@@ -7520,6 +7520,16 @@ async def desk_pass() -> None:
         if cur is None:
             continue
         hit = DK.exit_hit(p["side"], cur, p["stop"], p["target"], p.get("liquidation"))
+        if hit == "stop" and p.get("fvg_mid") and not p.get("tp1_done") and p.get("mng_orig_stop") is None:
+            try:
+                _c1 = await _desk_candles(p["symbol"], "1h")
+                if len(_c1) >= 3 and DK.fvg_hold(p["side"], float(p["fvg_mid"]), float(_c1[-2][2]), cur, float(p["stop"]), float(p["fill_price"])):
+                    if not p.get("fvg_held"):
+                        await db.desk_positions.update_one({"id": p["id"], "status": "open"}, {"$set": {"fvg_held": True}})
+                        await _desk_event(p["symbol"], "STOP toccato ma la candela a 1 ora non ha chiuso oltre il 50%% del FVG (%.6g): e' un ritracciamento, resto aperto (uscita di emergenza oltre 1,5 volte lo stop)." % float(p["fvg_mid"]))
+                    hit = None
+            except Exception:  # noqa: BLE001
+                pass
         if hit:
             await _desk_close(p, cfg, hit, cur)
             continue
@@ -7620,6 +7630,13 @@ async def _desk_open_core(symbol: str, side: str, lev: float, rp: float, force: 
                "liquidation": liq, "max_loss": pl["max_loss"], "rr": pl["rr"], "bias_at_entry": an["bias"],
                "forced": bool(force), "auto": bool(auto), "funding_day_pct": float(dc["funding_day_pct"]),
                "opened_at": now.isoformat(), "opened_ts": now.timestamp()}
+        if dc.get("fvg_hold") and auto:
+            try:
+                _fv = DK.fvg_ref(side, await _desk_candles(symbol, "1h"), price)
+            except Exception:  # noqa: BLE001
+                _fv = None
+            if _fv:
+                doc["fvg_lo"], doc["fvg_hi"], doc["fvg_mid"] = _fv["lo"], _fv["hi"], _fv["mid"]
         await db.desk_positions.insert_one(dict(doc))
         await db.desk_wallet.update_one({"_id": "w"}, {"$inc": {"cash": -pl["margin"]}}, upsert=True)
         await _desk_event(symbol, "%s %s %gx a %.6g (importo %.2f in %d lotti, margine %.2f, stop %.6g, obiettivo %.6g, perdita max %.2f)" % (
@@ -7830,7 +7847,7 @@ async def desk_set_config(body: dict[str, Any]) -> dict[str, Any]:
                 if not (lo <= v <= hi):
                     raise ValueError("%s deve stare tra %g e %g." % (k, lo, hi))
                 new[k] = int(v) if k in DK.INT_KEYS else v
-        for k in ("auto_enabled", "be_after_tp1", "scan_enabled", "rank_on", "stop_struct"):
+        for k in ("auto_enabled", "be_after_tp1", "scan_enabled", "rank_on", "stop_struct", "fvg_hold"):
             if k in body:
                 new[k] = bool(body[k])
         if "capital" in body:

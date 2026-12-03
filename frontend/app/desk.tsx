@@ -203,6 +203,11 @@ export default function DeskScreen() {
           {autoField("Perdita massima al giorno (% del capitale, da 0,5 a 15)", "daily_loss_pct")}
           {autoField("Aperture automatiche al giorno (massimo, da 1 a 20)", "max_trades_day")}
           {autoField("Posizioni aperte insieme (massimo, da 1 a 6)", "max_open")}
+          <View style={styles.row}>
+            <Text style={styles.line}>Regola del FVG (tiene aperto nei ritracciamenti)</Text>
+            <Switch value={!!st.config.fvg_hold} disabled={busy} onValueChange={(v) => setAuto({ fvg_hold: v })} testID="desk-fvg-switch" />
+          </View>
+          <Text style={styles.note}>Se il prezzo tocca lo stop ma la candela a 1 ora chiude prima del 50% del FVG di riferimento (conta la chiusura, non le ombre), è un ritracciamento e l'operazione resta aperta. Se chiude oltre il 50% lo stop scatta. Sicurezza: oltre 1,5 volte la distanza dello stop chiude comunque. Vale per le nuove operazioni del bot.</Text>
           {autoField("Stop strutturale: distanza massima dello stop (in ATR, da 2,5 a 8)", "stop_max_atr")}
           {autoField("Massimo nella stessa direzione (long o short, da 1 a 6)", "max_same_dir")}
           {autoField("Lotti (1-3)", "lots")}
