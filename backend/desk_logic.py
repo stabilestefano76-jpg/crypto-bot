@@ -11,6 +11,7 @@ DEFAULTS: dict[str, Any] = {
     "max_leverage": 3.0,     # leva massima che il bot ti suggerisce
     "funding_day_pct": 0.03, # costo di tenere aperta una posizione con leva/short, % al giorno (stima)
     "max_open": 3,
+    "limit_entry": False,        # entrata paziente: ordine in attesa sul 50% del FVG invece di entrare subito
     "fvg_hold": False,           # tiene aperta l'operazione se il ritracciamento chiude prima del 50% del FVG
     "stop_struct": False,        # stop oltre la struttura (ultimo massimo/minimo di 30 ore) invece del limite di 2,5 ATR
     "stop_max_atr": 4.0,         # con lo stop strutturale: distanza massima dello stop, in ATR

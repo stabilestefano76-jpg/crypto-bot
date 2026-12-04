@@ -7731,7 +7731,74 @@ async def desk_auto_pass() -> None:
                 ", ".join(s.replace("USDC", "") for s in opened), ", ".join(c["sym"].replace("USDC", "") for c in cut)))
 
 
+PEND_HOURS = 12.0
+PEND_MAX_ATR = 3.0
+
+
 async def _desk_auto_try(sym: str, bias: str, dc: dict[str, Any], cfg: Config) -> Optional[dict[str, Any]]:
+    """Con l'entrata paziente accesa: ordine in attesa sul 50% del FVG. Altrimenti apre subito come prima."""
+    if not dc.get("limit_entry"):
+        return await _desk_auto_now(sym, bias, dc, cfg)
+    if await db.desk_pending.find_one({"symbol": sym, "status": "waiting"}, {"_id": 1}):
+        return None
+    cs = await _desk_candles(sym, "1h")
+    price = await _desk_price(sym)
+    a1 = DK.atr(cs) if cs else None
+    fv = DK.fvg_ref(bias, cs, price) if (cs and price and a1) else None
+    if not fv or abs(fv["mid"] - price) > PEND_MAX_ATR * a1 or abs(fv["mid"] - price) < 0.2 * a1:
+        key = "pend|" + sym
+        st = await db.desk_state.find_one({"_id": key}) or {}
+        if time.time() - float(st.get("ts", 0)) > 3600:
+            await db.desk_state.update_one({"_id": key}, {"$set": {"ts": time.time()}}, upsert=True)
+            await _desk_event(sym, "Entrata paziente: %s indicato ma non c'e' un FVG chiaro vicino da aspettare, non metto ordini." % bias)
+        return None
+    now = time.time()
+    await db.desk_pending.insert_one({"id": str(uuid.uuid4()), "symbol": sym, "side": bias, "level": float(fv["mid"]), "price_at": float(price),
+                                      "created_ts": now, "expires_ts": now + PEND_HOURS * 3600, "status": "waiting",
+                                      "created_at": datetime.now(timezone.utc).isoformat()})
+    await _desk_event(sym, "ORDINE IN ATTESA %s: aspetto il prezzo a %.6g (50%% del FVG), ora e' %.6g. Scade tra %d ore." % (bias, fv["mid"], price, int(PEND_HOURS)))
+    return None
+
+
+async def desk_pending_pass() -> None:
+    """Controlla gli ordini in attesa: scaduti -> cancella; livello raggiunto -> apre con tutti i controlli."""
+    dc = await _desk_cfg()
+    items = await db.desk_pending.find({"status": "waiting"}, {"_id": 0}).to_list(50)
+    if not items:
+        return
+    cfg = await get_config()
+    for o in items:
+        why = None
+        if not dc.get("auto_enabled") or not dc.get("limit_entry"):
+            why = "funzione spenta"
+        elif time.time() > float(o["expires_ts"]):
+            why = "scaduto senza arrivare al livello"
+        if why:
+            await db.desk_pending.update_one({"id": o["id"], "status": "waiting"}, {"$set": {"status": "cancelled", "why": why}})
+            await _desk_event(o["symbol"], "Ordine in attesa %s cancellato: %s." % (o["side"], why))
+            continue
+        cur = await _desk_price(o["symbol"])
+        if cur is None:
+            continue
+        reached = cur >= o["level"] if o["side"] == "short" else cur <= o["level"]
+        if not reached:
+            continue
+        r = await db.desk_pending.update_one({"id": o["id"], "status": "waiting"}, {"$set": {"status": "triggered", "triggered_at": datetime.now(timezone.utc).isoformat()}})
+        if not r.modified_count:
+            continue
+        if await db.desk_positions.find_one({"symbol": o["symbol"], "status": "open"}, {"_id": 1}):
+            continue
+        await _desk_event(o["symbol"], "Livello raggiunto (%.6g): provo ad aprire %s." % (o["level"], o["side"]))
+        await _desk_auto_now(o["symbol"], o["side"], dc, cfg)
+
+
+@api.post("/desk/pending/cancel/{oid}")
+async def desk_pending_cancel(oid: str) -> dict[str, Any]:
+    r = await db.desk_pending.update_one({"id": oid, "status": "waiting"}, {"$set": {"status": "cancelled", "why": "annullato da te"}})
+    return {"ok": bool(r.modified_count)}
+
+
+async def _desk_auto_now(sym: str, bias: str, dc: dict[str, Any], cfg: Config) -> Optional[dict[str, Any]]:
     try:
         return await _desk_open_core(sym, bias, float(dc["auto_leverage"]), float(dc["auto_risk_pct"]), False, dc, cfg, auto=True)
     except HTTPException as e:
@@ -7756,6 +7823,7 @@ async def desk_loop() -> None:
     while True:
         try:
             await desk_pass()
+            await desk_pending_pass()
             _dcl = await _desk_cfg()
             if _dcl["scan_enabled"] and time.time() - _desk_scan_last > float(_dcl["scan_every_min"]) * 60:
                 _desk_scan_last = time.time()
@@ -7816,6 +7884,7 @@ async def desk_status() -> dict[str, Any]:
             "total_pairs": uni.get("total_pairs"), "rows": uni.get("rows", [])}
     return {"config": dc, "risk": risk, "scan": scan, "symbols_active": await _desk_symbols(dc), "cash": round(w["cash"], 4), "equity": round(w["cash"] + margins + floating, 4),
             "open": o_out, "closed": closed, "events": events, "trades": len(allc),
+            "pending": await db.desk_pending.find({"status": "waiting"}, {"_id": 0}).to_list(20),
             "wins": sum(1 for c in allc if c.get("pnl_usdt", 0) > 0), "realized": round(sum(c.get("pnl_usdt", 0.0) for c in allc), 4)}
 
 
@@ -7855,7 +7924,7 @@ async def desk_set_config(body: dict[str, Any]) -> dict[str, Any]:
                 if not (lo <= v <= hi):
                     raise ValueError("%s deve stare tra %g e %g." % (k, lo, hi))
                 new[k] = int(v) if k in DK.INT_KEYS else v
-        for k in ("auto_enabled", "be_after_tp1", "scan_enabled", "rank_on", "stop_struct", "fvg_hold"):
+        for k in ("auto_enabled", "be_after_tp1", "scan_enabled", "rank_on", "stop_struct", "fvg_hold", "limit_entry"):
             if k in body:
                 new[k] = bool(body[k])
         if "capital" in body:

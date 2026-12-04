@@ -208,6 +208,11 @@ export default function DeskScreen() {
             <Switch value={!!st.config.fvg_hold} disabled={busy} onValueChange={(v) => setAuto({ fvg_hold: v })} testID="desk-fvg-switch" />
           </View>
           <Text style={styles.note}>Se il prezzo tocca lo stop ma la candela a 1 ora chiude prima del 50% del FVG di riferimento (conta la chiusura, non le ombre), è un ritracciamento e l'operazione resta aperta. Se chiude oltre il 50% lo stop scatta. Sicurezza: oltre 1,5 volte la distanza dello stop chiude comunque. Vale per le nuove operazioni del bot.</Text>
+          <View style={styles.row}>
+            <Text style={styles.line}>Entrata paziente (aspetta il FVG)</Text>
+            <Switch value={!!st.config.limit_entry} disabled={busy} onValueChange={(v) => setAuto({ limit_entry: v })} testID="desk-limit-switch" />
+          </View>
+          <Text style={styles.note}>Acceso: il bot non entra subito ma mette un ordine in attesa sul 50% del FVG di riferimento. Se il prezzo ci arriva entro 12 ore apre (con tutti i controlli), altrimenti l'ordine si cancella. Se non c'è un FVG chiaro vicino, non apre.</Text>
           {autoField("Stop strutturale: distanza massima dello stop (in ATR, da 2,5 a 8)", "stop_max_atr")}
           {autoField("Massimo nella stessa direzione (long o short, da 1 a 6)", "max_same_dir")}
           {autoField("Lotti (1-3)", "lots")}
@@ -288,6 +293,17 @@ export default function DeskScreen() {
           </View>
         )}
 
+        {!!st.pending && st.pending.length > 0 && (
+          <View style={styles.card}>
+            <Text style={styles.big}>Ordini in attesa</Text>
+            {st.pending.map((o) => (
+              <View key={o.id} style={styles.row}>
+                <Text style={styles.line}>{o.symbol.replace("USDC", "")} {o.side.toUpperCase()} · aspetto {o.level} (ora {o.price_at}) · scade tra {Math.max(0, Math.round((o.expires_ts - Date.now() / 1000) / 3600))} h</Text>
+                <Pressable disabled={busy} onPress={async () => { try { await deskApi.cancelPending(o.id); } catch (e: any) { setMsg("ERRORE: " + String(e?.message ?? e)); } load(); }}><Text style={styles.line}>Annulla</Text></Pressable>
+              </View>
+            ))}
+          </View>
+        )}
         <Text style={[styles.big, { marginTop: spacing.md }]}>Posizioni aperte</Text>
         {st.open.length === 0 ? <Text style={styles.note}>Nessuna.</Text> : st.open.map((p) => posCard(p, true))}
         <Text style={[styles.big, { marginTop: spacing.md }]}>Chiuse</Text>

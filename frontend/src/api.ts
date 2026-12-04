@@ -820,7 +820,7 @@ export type DeskRow = {
 export type DeskConfig = {
   symbols: string[]; capital: number; risk_pct: number; max_leverage: number; funding_day_pct: number; max_open: number; max_same_dir?: number;
   auto_enabled: boolean; auto_leverage: number; auto_risk_pct: number; max_total_risk_pct: number; daily_loss_pct: number;
-  max_trades_day: number; cooldown_min: number; lots: number; tp1_r: number; be_after_tp1: boolean; stop_struct?: boolean; fvg_hold?: boolean; stop_max_atr?: number; rank_on?: boolean; streak_pause: number; streak_pause_h: number;
+  max_trades_day: number; cooldown_min: number; lots: number; tp1_r: number; be_after_tp1: boolean; stop_struct?: boolean; limit_entry?: boolean; fvg_hold?: boolean; stop_max_atr?: number; rank_on?: boolean; streak_pause: number; streak_pause_h: number;
   scan_enabled: boolean; scan_top: number; scan_pool: number; scan_min_volume: number; scan_every_min: number;
 };
 export type DeskScanRow = { symbol: string; bias: string; score: number; volume: number; price: number; change24h: number; checks_ok: boolean; why?: string | null; rr?: number | null; quality: number };
@@ -829,6 +829,7 @@ export type DeskRisk = { open_risk: number; open_risk_limit: number; today_pnl: 
 export type DeskStatus = {
   config: DeskConfig; risk: DeskRisk; scan: DeskScan; symbols_active: string[]; cash: number; equity: number; open: DeskRow[]; closed: DeskRow[];
   events: { at: string; symbol: string; text: string }[]; trades: number; wins: number; realized: number;
+  pending?: { id: string; symbol: string; side: string; level: number; price_at: number; expires_ts: number }[];
 };
 export const deskApi = {
   status: () => req<DeskStatus>("/desk/status"),
@@ -837,6 +838,7 @@ export const deskApi = {
   open: (b: { symbol: string; side: string; leverage: number; risk_pct: number; force?: boolean }) =>
     req<{ ok: boolean }>("/desk/open", { method: "POST", body: JSON.stringify(b) }),
   close: (id: string) => req<{ ok: boolean }>("/desk/close/" + id, { method: "POST" }),
+  cancelPending: (id: string) => req<{ ok: boolean }>("/desk/pending/cancel/" + id, { method: "POST" }),
   scan: () => req<{ ok: boolean; running: boolean }>("/desk/scan", { method: "POST" }),
   setConfig: (c: Record<string, unknown>) => req<{ ok: boolean; config: DeskConfig }>("/desk/config", { method: "POST", body: JSON.stringify(c) }),
 };
