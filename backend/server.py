@@ -5702,7 +5702,7 @@ async def ma_close_now(pid: str) -> dict[str, Any]:
 # Esce SOLO in guadagno netto, cioe' oltre tutti i costi (commissioni di entrata e uscita, funding maturato, piccolo margine).
 # In perdita non interviene: decide lo stop di sempre. Ogni intervento e' confrontato con l'operazione "ombra" (cosa sarebbe successo senza).
 # ============================================================================
-MNG_DEFAULT: dict[str, Any] = {"enabled": True, "mode": "chiudi", "every_min": 15, "fast": True, "stile": "prudente", "regime": False, "regime_exit": True, "exit_min_r": 0.0}
+MNG_DEFAULT: dict[str, Any] = {"enabled": True, "mode": "chiudi", "every_min": 15, "fast": True, "stile": "prudente", "regime": False, "regime_exit": True, "exit_min_r": 0.0, "bias": "auto"}
 MNG_MODES = ("chiudi", "stringi", "avvisa")
 MNG_STILI = ("prudente", "paziente")
 MNG_GRACE_MIN = 30           # controllo lento: nei primi 30 minuti non tocca nulla
@@ -6059,6 +6059,9 @@ async def regime_read(force: bool = False) -> Optional[dict[str, Any]]:
 async def regime_block_why(side: str) -> list[str]:
     """Motivi per NON aprire (solo aperture automatiche). Lista vuota = via libera."""
     mc = await mng_cfg()
+    _b = mc.get("bias")
+    if _b in ("long", "short") and side != _b:
+        return ["hai scelto mercato %s: il bot apre solo %s" % ("rialzista" if _b == "long" else "ribassista", _b)]
     if not mc.get("regime"):
         return []
     rg = await regime_read()
@@ -6250,6 +6253,10 @@ async def mng_set(body: dict[str, Any]) -> dict[str, Any]:
         if not (0.0 <= v <= 3.0):
             raise HTTPException(status_code=400, detail="Guadagno minimo: da 0 a 3 (0 = spento).")
         new["exit_min_r"] = round(v, 2)
+    if "bias" in body:
+        if body["bias"] not in ("auto", "long", "short"):
+            raise HTTPException(status_code=400, detail="Scelta non valida.")
+        new["bias"] = body["bias"]
     if "regime" in body:
         new["regime"] = bool(body["regime"])
     if "regime_exit" in body:

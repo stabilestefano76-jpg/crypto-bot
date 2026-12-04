@@ -920,7 +920,7 @@ export type MngView = {
   at: number | null; tightened: boolean; peak_r: number | null; orig_stop: number | null;
   fast_verdict?: "inversione" | "ritracciamento" | "incerto" | null; fast_why?: string[]; fast_at?: number | null; fast_action?: string | null;
 };
-export type MngConfig = { enabled: boolean; mode: "chiudi" | "stringi" | "avvisa"; every_min: number; fast: boolean; stile: "prudente" | "paziente"; regime: boolean; regime_exit: boolean; exit_min_r: number };
+export type MngConfig = { enabled: boolean; mode: "chiudi" | "stringi" | "avvisa"; every_min: number; fast: boolean; stile: "prudente" | "paziente"; regime: boolean; regime_exit: boolean; exit_min_r: number; bias?: "auto" | "long" | "short" };
 export type MngRegime = { ok: boolean; label: "rialzo" | "ribasso" | "incerto"; score: number; reasons: string[]; symbol: string; price: number } | null;
 export type MngSummary = {
   n_done: number; n_pending: number; helped: number; hurt: number; net: number; net_uscita: number; net_stop: number; n_uscita: number; n_stop: number;

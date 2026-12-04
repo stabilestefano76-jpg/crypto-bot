@@ -410,6 +410,15 @@ export default function CruscottoScreen() {
                     </Pressable>
                   ))}
                 </View>
+                <Text style={[st.txt, { marginTop: 10, fontWeight: "700" }]}>Il mercato oggi (lo scegli tu)</Text>
+                <Text style={[st.dim, { marginBottom: 6 }]}>Rialzista: il bot apre solo long. Ribassista: il bot apre solo short. Automatico: decide da solo. Vale per le nuove aperture del bot; le posizioni già aperte e le tue aperture a mano non cambiano.</Text>
+                <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
+                  {[{ k: "auto", t: "Automatico" }, { k: "long", t: "Rialzista (solo long)" }, { k: "short", t: "Ribassista (solo short)" }].map((o) => (
+                    <Pressable key={o.k} onPress={() => saveMng({ bias: o.k } as any, o.k === "auto" ? "Il bot sceglie da solo." : o.k === "long" ? "Il bot apre solo long." : "Il bot apre solo short.")} style={[st.chip, ((mg.config as any).bias ?? "auto") === o.k && { backgroundColor: WARN }]}>
+                      <Text style={[st.txt, { fontWeight: "700", color: ((mg.config as any).bias ?? "auto") === o.k ? "#000" : TXT }]}>{o.t}</Text>
+                    </Pressable>
+                  ))}
+                </View>
                 <Text style={[st.txt, { marginTop: 10, fontWeight: "700" }]}>Filtro del giorno</Text>
                 <Text style={[st.dim, { marginBottom: 6 }]}>Guarda se oggi il mercato (Bitcoin) sale o scende. Giorno di rialzo: niente nuovi short. Giorno di ribasso: niente nuovi long. Se una posizione è contro un giorno chiaramente opposto e sta già perdendo, la chiude con perdita piccola senza aspettare lo stop.</Text>
                 {mg.regime ? (
