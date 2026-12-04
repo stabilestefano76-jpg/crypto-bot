@@ -11,6 +11,8 @@ DEFAULTS: dict[str, Any] = {
     "max_leverage": 3.0,     # leva massima che il bot ti suggerisce
     "funding_day_pct": 0.03, # costo di tenere aperta una posizione con leva/short, % al giorno (stima)
     "max_open": 3,
+    "term_limit": True,          # Terminale: scarta i segnali con obiettivo oltre il movimento tipico reale
+    "term_hours": 48.0,          # su quante ore si misura il movimento tipico
     "limit_entry": False,        # entrata paziente: ordine in attesa sul 50% del FVG invece di entrare subito
     "fvg_hold": False,           # tiene aperta l'operazione se il ritracciamento chiude prima del 50% del FVG
     "stop_struct": False,        # stop oltre la struttura (ultimo massimo/minimo di 30 ore) invece del limite di 2,5 ATR
@@ -37,7 +39,7 @@ DEFAULTS: dict[str, Any] = {
     "scan_min_volume": 100000.0, # volume minimo nelle ultime 24 ore (USDC) per essere considerata
     "scan_every_min": 60,        # ogni quanto rifa' la scansione (minuti)
 }
-CFG_LIMITS = {"risk_pct": (0.1, 3.0), "max_leverage": (1.0, float(MAX_LEVERAGE)), "funding_day_pct": (0.0, 1.0), "max_open": (1, 6), "stop_max_atr": (2.5, 8.0), "max_same_dir": (1, 6),
+CFG_LIMITS = {"risk_pct": (0.1, 3.0), "max_leverage": (1.0, float(MAX_LEVERAGE)), "funding_day_pct": (0.0, 1.0), "max_open": (1, 6), "term_hours": (12.0, 168.0), "stop_max_atr": (2.5, 8.0), "max_same_dir": (1, 6),
               "auto_leverage": (1.0, float(MAX_LEVERAGE)), "auto_risk_pct": (0.1, 3.0), "max_total_risk_pct": (0.5, 15.0),
               "daily_loss_pct": (0.5, 15.0), "max_trades_day": (1, 20), "cooldown_min": (0, 1440), "lots": (1, 3),
               "tp1_r": (0.3, 3.0), "streak_pause": (1, 10), "streak_pause_h": (1, 48),
@@ -210,6 +212,25 @@ def pnl(side: str, entry: float, exit_: float, qty: float, fee_pct: float, fundi
     gross = (exit_ - entry) * qty if side == "long" else (entry - exit_) * qty
     fees = (entry * qty + exit_ * qty) * fee_pct / 100.0
     return max(-margin, gross - fees - funding_usdc)
+
+
+def typical_move(side: str, candles: list[list[float]], hours: int, last: int = 300) -> Optional[float]:
+    """Movimento tipico REALE (mediana) nella direzione dell'operazione entro 'hours' ore, come frazione del prezzo."""
+    cs = candles[:-1][-last:]
+    h = max(1, int(hours))
+    if len(cs) < h + 20:
+        return None
+    vals = []
+    for i in range(0, len(cs) - h):
+        c0 = cs[i][2]
+        if c0 <= 0:
+            continue
+        w = cs[i + 1:i + 1 + h]
+        vals.append(((c0 - min(x[4] for x in w)) if side == "short" else (max(x[3] for x in w) - c0)) / c0)
+    if not vals:
+        return None
+    vals.sort()
+    return vals[len(vals) // 2]
 
 
 def fvg_ref(side: str, candles: list[list[float]], price: float, lookback: int = 40) -> Optional[dict[str, float]]:

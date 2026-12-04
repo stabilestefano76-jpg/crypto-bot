@@ -7041,7 +7041,26 @@ async def _term_analyze(symbol: str, tc: dict[str, Any], cfg: Config, risk_pct: 
         return base
     frames = {tf: await _desk_candles(symbol, tf) for tf in LAB.TFS}
     sigs = LAB.live_signals(frames, qualified, price)
+    far_txt: list[str] = []
+    if dc.get("term_limit") and sigs:
+        try:
+            _c1 = await _desk_candles(symbol, "1h")
+            _keep = []
+            for _sg in sigs:
+                _sd = "long" if _sg["side"] == 1 else "short"
+                _tm = DK.typical_move(_sd, _c1, int(float(dc.get("term_hours") or 48)))
+                _dist = abs(float(_sg["target"]) - price) / price
+                if _tm and _dist > _tm:
+                    far_txt.append("%s: obiettivo a %.1f%% ma in %d ore %s si muove di solito %.1f%%: troppo lento, non entro" % (
+                        _sg["q"]["name"], _dist * 100.0, int(float(dc.get("term_hours") or 48)), symbol.replace("USDC", ""), _tm * 100.0))
+                else:
+                    _keep.append(_sg)
+            sigs = _keep
+        except Exception:  # noqa: BLE001
+            pass
     best, why = LAB.choose(sigs, float(cfg.sim_fee_pct))
+    if not best and far_txt:
+        why = list(far_txt[:3]) + list(why or [])
     if not best:
         names = ", ".join("%s (%s, %s)" % (q["name"], q["tf"], q["side"]) for q in sorted(qualified, key=lambda x: -x["t"])[:3])
         base["reasons"] = ["%d strategie qualificate, ma nessuna ha un segnale valido adesso su %s. Qualificate: %s." % (len(qualified), symbol, names)] + why
@@ -7924,7 +7943,7 @@ async def desk_set_config(body: dict[str, Any]) -> dict[str, Any]:
                 if not (lo <= v <= hi):
                     raise ValueError("%s deve stare tra %g e %g." % (k, lo, hi))
                 new[k] = int(v) if k in DK.INT_KEYS else v
-        for k in ("auto_enabled", "be_after_tp1", "scan_enabled", "rank_on", "stop_struct", "fvg_hold", "limit_entry"):
+        for k in ("auto_enabled", "be_after_tp1", "scan_enabled", "rank_on", "stop_struct", "fvg_hold", "limit_entry", "term_limit"):
             if k in body:
                 new[k] = bool(body[k])
         if "capital" in body:
