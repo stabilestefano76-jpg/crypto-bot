@@ -7520,13 +7520,13 @@ async def desk_pass() -> None:
         if cur is None:
             continue
         hit = DK.exit_hit(p["side"], cur, p["stop"], p["target"], p.get("liquidation"))
-        if hit == "stop" and p.get("fvg_mid") and not p.get("tp1_done") and p.get("mng_orig_stop") is None:
+        if hit == "stop" and (p.get("fvg_mid") or p.get("fvg_hold")) and not p.get("tp1_done") and p.get("mng_orig_stop") is None:
             try:
                 _c1 = await _desk_candles(p["symbol"], "1h")
-                if len(_c1) >= 3 and DK.fvg_hold(p["side"], float(p["fvg_mid"]), float(_c1[-2][2]), cur, float(p["stop"]), float(p["fill_price"])):
+                if len(_c1) >= 3 and DK.fvg_hold(p["side"], float(p.get("fvg_mid") or p["stop"]), float(_c1[-2][2]), cur, float(p["stop"]), float(p["fill_price"])):
                     if not p.get("fvg_held"):
                         await db.desk_positions.update_one({"id": p["id"], "status": "open"}, {"$set": {"fvg_held": True}})
-                        await _desk_event(p["symbol"], "STOP toccato ma la candela a 1 ora non ha chiuso oltre il 50%% del FVG (%.6g): e' un ritracciamento, resto aperto (uscita di emergenza oltre 1,5 volte lo stop)." % float(p["fvg_mid"]))
+                        await _desk_event(p["symbol"], "STOP toccato ma la candela a 1 ora non ha chiuso oltre il livello (%.6g): conta solo la chiusura, non le ombre. Resto aperto (uscita di emergenza oltre 2,5 volte lo stop)." % float(p.get("fvg_mid") or p["stop"]))
                     hit = None
             except Exception:  # noqa: BLE001
                 pass
@@ -7631,6 +7631,7 @@ async def _desk_open_core(symbol: str, side: str, lev: float, rp: float, force: 
                "forced": bool(force), "auto": bool(auto), "funding_day_pct": float(dc["funding_day_pct"]),
                "opened_at": now.isoformat(), "opened_ts": now.timestamp()}
         if dc.get("fvg_hold") and auto:
+            doc["fvg_hold"] = True
             try:
                 _fv = DK.fvg_ref(side, await _desk_candles(symbol, "1h"), price)
             except Exception:  # noqa: BLE001

@@ -232,7 +232,7 @@ def fvg_ref(side: str, candles: list[list[float]], price: float, lookback: int =
     return None
 
 
-def fvg_hold(side: str, mid: float, last_close: float, cur: float, stop: float, fill: float, emergency_r: float = 1.5) -> bool:
+def fvg_hold(side: str, mid: float, last_close: float, cur: float, stop: float, fill: float, emergency_r: float = 2.5) -> bool:  # fvg_corpo
     """True = lo stop e' stato toccato ma e' solo un ritracciamento: tieni aperto. Conta la CHIUSURA dell'ultima candela a 1 ora."""
     d = abs(stop - fill)
     if side == "short":
