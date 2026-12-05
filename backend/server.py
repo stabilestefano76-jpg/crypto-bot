@@ -7002,7 +7002,7 @@ def _lab_qualified(res: dict[str, Any], rigor: str) -> list[dict[str, Any]]:
 async def _term_plan(symbol: str, side: str, price: float, stop: float, target: float, dc: dict[str, Any], cfg: Config, risk_pct: float) -> dict[str, Any]:
     s = await precheck_settings()
     pl = LAB.plan_custom(side, price, stop, target, capital=float(dc["capital"]), risk_pct=risk_pct, fee_pct=cfg.sim_fee_pct,
-                         funding_day_pct=float(dc["funding_day_pct"]), max_loss_usdc=s["max_loss_usdc"] if s["check_max_loss"] else None)
+                         funding_day_pct=float(dc["funding_day_pct"]), max_loss_usdc=None)
     _, info = await simulate_fill(symbol, "buy" if side == "long" else "sell", price, cfg,
                                   quote_budget=pl["notional"] if side == "long" else None,
                                   base_qty=None if side == "long" else pl["notional"] / price)
@@ -7458,7 +7458,7 @@ async def _desk_build(symbol: str, leverage: float, risk_pct: float, dc: dict[st
     for side in ("long", "short"):
         pl = _desk_risk_plan(side, price, frames["1h"], a1, capital=float(dc["capital"]), risk_pct=risk_pct, leverage=leverage,
                           fee_pct=_desk_fee(cfg), funding_day_pct=float(dc["funding_day_pct"]), max_leverage=float(dc["max_leverage"]),
-                          max_loss_usdc=s["max_loss_usdc"] if s["check_max_loss"] else None,
+                          max_loss_usdc=None,
                           max_stop_atr=(float(dc.get("stop_max_atr") or 4.0) if dc.get("stop_struct") else 2.5), lookback=(30 if dc.get("stop_struct") else 20))
         extra: list[str] = []
         if dc.get("poc_target") and pl.get("risk_pct_price"):
