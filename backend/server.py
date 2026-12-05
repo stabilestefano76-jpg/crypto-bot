@@ -7460,6 +7460,27 @@ async def _desk_build(symbol: str, leverage: float, risk_pct: float, dc: dict[st
                           fee_pct=_desk_fee(cfg), funding_day_pct=float(dc["funding_day_pct"]), max_leverage=float(dc["max_leverage"]),
                           max_loss_usdc=s["max_loss_usdc"] if s["check_max_loss"] else None,
                           max_stop_atr=(float(dc.get("stop_max_atr") or 4.0) if dc.get("stop_struct") else 2.5), lookback=(30 if dc.get("stop_struct") else 20))
+        extra: list[str] = []
+        if dc.get("poc_target") and pl.get("risk_pct_price"):
+            _pr = DK.vprofile(frames["4h"])
+            _rk = price * pl["risk_pct_price"] / 100.0
+            _sg = 1 if side == "long" else -1
+            if _pr and _sg * (_pr[0] - price) >= 1.0 * _rk:
+                _td = min(_sg * (_pr[0] - price), 2.5 * _rk)
+                if pl.get("real_target"):
+                    _td = min(_td, price * pl["gain_pct_price"] / 100.0)
+                _gf = _td / price
+                pl["target"] = price * (1.0 + _gf) if side == "long" else price * (1.0 - _gf)
+                pl["gain_pct_price"] = _gf * 100.0
+                pl["rr"] = _td / _rk
+                pl["expected_gain"] = pl["notional"] * (_gf - pl["cost_pct"] / 100.0)
+                pl["poc"] = _pr[0]
+            elif _pr:
+                extra.append("POC (%.6g) non e' nella direzione giusta o e' a meno di 1 volta il rischio: nessun obiettivo realistico" % _pr[0])
+        if dc.get("vol_confirm"):
+            _vo, _vr = DK.vol_ok(frames["4h"])
+            if not _vo:
+                extra.append("volume basso: l'ultima candela a 4 ore ha %.1f volte la media (serve almeno 1,2)" % _vr)
         _, info = await _desk_fill(symbol, "buy" if side == "long" else "sell", price, cfg,
                                       quote_budget=pl["notional"] if side == "long" else None,
                                       base_qty=None if side == "long" else pl["notional"] / price)
@@ -7467,7 +7488,7 @@ async def _desk_build(symbol: str, leverage: float, risk_pct: float, dc: dict[st
         ev = PEC.evaluate(price=price, notional=pl["notional"], fee_pct=_desk_fee(cfg), stop=st_m, target=tg_m,
                           book_cost_pct=abs(float(info.get("cost_pct") or 0.0)), spread_pct=info.get("spread_pct"),
                           book_model=str(info.get("fill_model")), s=s, use_max_loss=False)
-        pl["checks"] = {"ok": ev["ok"], "reasons": ev["reasons"]}
+        pl["checks"] = {"ok": ev["ok"] and not extra, "reasons": list(ev["reasons"]) + extra}
         plans[side] = pl
     return {"symbol": symbol, "price": price, "analysis": an, "plans": plans, "atr_1h": a1}
 
@@ -7943,7 +7964,7 @@ async def desk_set_config(body: dict[str, Any]) -> dict[str, Any]:
                 if not (lo <= v <= hi):
                     raise ValueError("%s deve stare tra %g e %g." % (k, lo, hi))
                 new[k] = int(v) if k in DK.INT_KEYS else v
-        for k in ("auto_enabled", "be_after_tp1", "scan_enabled", "rank_on", "stop_struct", "fvg_hold", "limit_entry", "term_limit"):
+        for k in ("auto_enabled", "be_after_tp1", "scan_enabled", "rank_on", "stop_struct", "fvg_hold", "limit_entry", "vol_confirm", "poc_target", "term_limit"):
             if k in body:
                 new[k] = bool(body[k])
         if "capital" in body:

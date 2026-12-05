@@ -219,6 +219,16 @@ export default function DeskScreen() {
           </View>
           <Text style={styles.note}>Acceso: il Terminale (strategie su grafici lunghi) apre solo se il suo obiettivo non è più lontano del movimento tipico reale della moneta nelle ore indicate qui sotto. Spento: come prima.</Text>
           {autoField("Terminale: ore su cui misurare il movimento tipico (da 12 a 168)", "term_hours")}
+          <View style={styles.row}>
+            <Text style={styles.line}>Conferma del volume (volume alto)</Text>
+            <Switch value={!!st.config.vol_confirm} disabled={busy} onValueChange={(v) => setAuto({ vol_confirm: v })} testID="desk-vol-switch" />
+          </View>
+          <Text style={styles.note}>Acceso: il bot apre solo se l'ultima candela a 4 ore ha un volume almeno 1,2 volte la media delle 20 precedenti.</Text>
+          <View style={styles.row}>
+            <Text style={styles.line}>Obiettivo al POC (zona di maggior volume)</Text>
+            <Switch value={!!st.config.poc_target} disabled={busy} onValueChange={(v) => setAuto({ poc_target: v })} testID="desk-poc-switch" />
+          </View>
+          <Text style={styles.note}>Acceso: il POC è il prezzo dove si è scambiato più volume nell'ultimo mese circa. Se è nella direzione dell'operazione e lontano almeno 1 volta il rischio, diventa l'obiettivo (massimo 2,5 volte il rischio). Altrimenti il bot non apre.</Text>
           {autoField("Stop strutturale: distanza massima dello stop (in ATR, da 2,5 a 8)", "stop_max_atr")}
           {autoField("Massimo nella stessa direzione (long o short, da 1 a 6)", "max_same_dir")}
           {autoField("Lotti (1-3)", "lots")}

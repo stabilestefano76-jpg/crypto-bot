@@ -11,6 +11,8 @@ DEFAULTS: dict[str, Any] = {
     "max_leverage": 3.0,     # leva massima che il bot ti suggerisce
     "funding_day_pct": 0.03, # costo di tenere aperta una posizione con leva/short, % al giorno (stima)
     "max_open": 3,
+    "vol_confirm": False,        # apre solo con volume alto (ultima candela a 4 ore >= 1,2 x media)
+    "poc_target": False,         # obiettivo = POC del volume (ultimi ~30 giorni)
     "term_limit": True,          # Terminale: scarta i segnali con obiettivo oltre il movimento tipico reale
     "term_hours": 48.0,          # su quante ore si misura il movimento tipico
     "limit_entry": False,        # entrata paziente: ordine in attesa sul 50% del FVG invece di entrare subito
@@ -231,6 +233,45 @@ def typical_move(side: str, candles: list[list[float]], hours: int, last: int = 
         return None
     vals.sort()
     return vals[len(vals) // 2]
+
+
+def vol_ok(candles_4h: list[list[float]], mult: float = 1.2, n: int = 20) -> tuple[bool, float]:
+    """Volume dell'ultima candela chiusa a 4 ore rispetto alla media delle n precedenti. Candela = [t, apertura, chiusura, massimo, minimo, volume]."""
+    if len(candles_4h) < n + 2:
+        return True, 0.0
+    avg = sum(c[5] for c in candles_4h[-n - 1:-1]) / n
+    if avg <= 0:
+        return True, 0.0
+    r = candles_4h[-1][5] / avg
+    return r >= mult, r
+
+
+def vprofile(candles_4h: list[list[float]], lookback: int = 180, bins: int = 40) -> Optional[tuple[float, float, float]]:
+    """Profilo del volume: (POC, bordo basso, bordo alto dell'area di valore col 70% del volume).
+    Il volume di ogni candela e' distribuito in modo uniforme tra il suo minimo e il suo massimo."""
+    w = candles_4h[-lookback:]
+    if len(w) < 40:
+        return None
+    lo, hi = min(x[4] for x in w), max(x[3] for x in w)
+    if hi <= lo:
+        return None
+    step = (hi - lo) / bins
+    vol = [0.0] * bins
+    for x in w:
+        a, b = int((x[4] - lo) / step), min(bins - 1, int((x[3] - lo) / step))
+        share = x[5] / (b - a + 1)
+        for k in range(a, b + 1):
+            vol[k] += share
+    ip = max(range(bins), key=lambda k: vol[k])
+    tot, acc, a, b = sum(vol), vol[ip], ip, ip
+    while acc < 0.7 * tot and (a > 0 or b < bins - 1):
+        up = vol[b + 1] if b < bins - 1 else -1
+        dn = vol[a - 1] if a > 0 else -1
+        if up >= dn:
+            b += 1; acc += vol[b]
+        else:
+            a -= 1; acc += vol[a]
+    return lo + (ip + 0.5) * step, lo + a * step, lo + (b + 1) * step
 
 
 def fvg_ref(side: str, candles: list[list[float]], price: float, lookback: int = 40) -> Optional[dict[str, float]]:
