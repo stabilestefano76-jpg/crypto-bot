@@ -935,3 +935,22 @@ export const mngApi = {
   set: (b: Partial<MngConfig>) => req<{ ok: boolean; config: MngConfig }>("/gestione", { method: "POST", body: JSON.stringify(b) }),
 };
 // GESTIONE-FINE
+
+export type TestRow = {
+  id: string; symbol: string; side: string; entry: number; stop: number; target: number; rr?: number; notional: number; max_loss: number;
+  poc?: number; opened_at: string; closed_at?: string; exit?: number; reason?: string; pnl?: number; current_price?: number; floating_pnl?: number;
+};
+export type TestStrategy = {
+  id: string; name: string; desc: string;
+  config: { enabled: boolean; capital: number; risk_pct: number; max_open: number; target_r: number; min_r: number; vol_mult: number; real_hours: number; max_hours: number };
+  open: TestRow[]; closed: TestRow[];
+  stats: { trades: number; wins: number; total: number; equity: number; profit_factor: number | null };
+  watch: { symbol: string; state: string }[]; watch_at?: string | null;
+  events: { at: string; symbol: string; text: string }[];
+};
+export const testsApi = {
+  status: () => req<{ strategies: TestStrategy[] }>("/tests/status"),
+  setConfig: (c: Record<string, unknown>) => req<{ ok: boolean }>("/tests/config", { method: "POST", body: JSON.stringify(c) }),
+  close: (id: string) => req<{ ok: boolean }>("/tests/close/" + id, { method: "POST" }),
+  reset: (sid: string) => req<{ ok: boolean }>("/tests/reset/" + sid, { method: "POST" }),
+};

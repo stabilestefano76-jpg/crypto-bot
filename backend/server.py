@@ -1978,6 +1978,7 @@ async def lifespan(_app: FastAPI):
     s3360_entry_task = asyncio.create_task(s3360_entry_loop())
     ict_monitor_task = asyncio.create_task(ict_monitor_loop())
     desk_task = asyncio.create_task(desk_loop())
+    tst_task = asyncio.create_task(tst_loop())
     crus_task = asyncio.create_task(crus_loop())
     mng_task = asyncio.create_task(mng_loop())
     term_task = asyncio.create_task(term_loop())
@@ -1992,6 +1993,7 @@ async def lifespan(_app: FastAPI):
     monitor_task.cancel()
     ict_monitor_task.cancel()
     desk_task.cancel()
+    tst_task.cancel()
     crus_task.cancel()
     mng_task.cancel()
     term_task.cancel()
@@ -8295,6 +8297,205 @@ async def ict_reset() -> dict[str, Any]:
     await db.ict_wallet.update_one(
         {"_id": ICT_WALLET_ID}, {"$set": {"cash": float(cfg.ict_capital), "start_capital": float(cfg.ict_capital)}}, upsert=True)
     return {"ok": True}
+
+
+# ===== STRATEGIE IN TEST (simulazione separata, nessun ordine vero) =====
+import test_lab as TL
+
+TST_DEFAULT = {"enabled": False, "capital": 100.0, "risk_pct": 1.0, "max_open": 3, "target_r": 2.0, "min_r": 1.0, "vol_mult": 1.2, "real_hours": 48, "max_hours": 96}
+TST_LIMITS = {"capital": (10.0, 1000000.0), "risk_pct": (0.1, 6.0), "max_open": (1, 6), "target_r": (1.0, 5.0), "min_r": (0.5, 3.0), "vol_mult": (0.0, 5.0), "real_hours": (4, 168), "max_hours": (12, 336)}
+TST_STRATS = [{"id": "poc_retest", "name": "POC: rottura e ritest",
+               "desc": "Il bot trova il POC (il prezzo dove si e' scambiato piu' volume nell'ultimo mese) sul grafico a 4 ore. Aspetta che una candela lo rompa chiudendo col corpo oltre il POC, con volume alto. Poi aspetta che il prezzo torni a toccarlo (ritest) e rimbalzi nella direzione della rottura: li' entra, long o short. Stop subito oltre il POC; se la candela a 1 ora chiude oltre lo stop esce (le ombre non contano). Obiettivo: 2 volte il rischio ma non oltre il movimento tipico reale della moneta."}]
+_tst_scan_ts: dict[str, float] = {}
+
+
+async def _tst_cfg(sid: str) -> dict[str, Any]:
+    doc = await db.test_config.find_one({"_id": sid}, {"_id": 0}) or {}
+    out = dict(TST_DEFAULT)
+    out.update({k: v for k, v in doc.items() if k in TST_DEFAULT})
+    return out
+
+
+async def _tst_event(sid: str, symbol: str, text: str) -> None:
+    try:
+        await db.test_events.insert_one({"sid": sid, "at": datetime.now(timezone.utc).isoformat(), "symbol": symbol, "text": text})
+        n = await db.test_events.count_documents({})
+        if n > 300:
+            old = await db.test_events.find({}, {"_id": 1}).sort("at", 1).to_list(n - 200)
+            await db.test_events.delete_many({"_id": {"$in": [o["_id"] for o in old]}})
+    except Exception:  # noqa: BLE001
+        pass
+
+
+async def _tst_equity(sid: str, cfg: dict[str, Any]) -> float:
+    cl = await db.test_positions.find({"sid": sid, "status": "closed"}, {"pnl": 1, "_id": 0}).to_list(5000)
+    return float(cfg["capital"]) + sum(float(c.get("pnl") or 0.0) for c in cl)
+
+
+async def _tst_close(p: dict[str, Any], reason: str, price: float) -> None:
+    pn = TL.pnl(p["side"], p["entry"], price, p["notional"])
+    r = await db.test_positions.update_one({"id": p["id"], "status": "open"}, {"$set": {
+        "status": "closed", "closed_at": datetime.now(timezone.utc).isoformat(), "exit": price, "reason": reason, "pnl": round(pn, 4)}})
+    if r.modified_count:
+        await _tst_event(p["sid"], p["symbol"], "CHIUSA %s a %.6g (%s): %s%.2f USDC" % (p["side"], price, reason, "+" if pn >= 0 else "", pn))
+
+
+async def tst_pass() -> None:
+    for p in await db.test_positions.find({"status": "open"}, {"_id": 0}).to_list(50):
+        cur = await _desk_price(p["symbol"])
+        if cur is None:
+            continue
+        try:
+            c1 = await _desk_candles(p["symbol"], "1h")
+            last1 = float(c1[-1][2]) if c1 else None
+        except Exception:  # noqa: BLE001
+            last1 = None
+        hit = TL.exit_check(p["side"], cur, p["stop"], p["target"], last1, p["entry"])
+        if hit == "obiettivo":
+            await _tst_close(p, hit, p["target"])
+        elif hit:
+            await _tst_close(p, hit, cur)
+        elif time.time() - float(p["opened_ts"]) > float((await _tst_cfg(p["sid"]))["max_hours"]) * 3600:
+            await _tst_close(p, "tempo scaduto", cur)
+
+
+async def tst_scan(sid: str) -> None:
+    cfg = await _tst_cfg(sid)
+    dc = await _desk_cfg()
+    rows = []
+    for sym in await _desk_symbols(dc):
+        try:
+            c4 = await _desk_candles(sym, "4h")
+            if len(c4) < 80:
+                continue
+            sig, state = TL.poc_retest(c4, float(cfg["vol_mult"]))
+            ts = float(c4[-1][0])
+            if sig:
+                if _tst_scan_ts.get(sym) == ts or await db.test_positions.find_one({"sid": sid, "symbol": sym, "signal_ts": ts}, {"_id": 1}):
+                    rows.append({"symbol": sym, "state": "segnale gia' usato su questa candela"}); continue
+                _tst_scan_ts[sym] = ts
+                if await db.test_positions.find_one({"sid": sid, "symbol": sym, "status": "open"}, {"_id": 1}):
+                    rows.append({"symbol": sym, "state": "posizione gia' aperta"}); continue
+                opens = await db.test_positions.count_documents({"sid": sid, "status": "open"})
+                if opens >= int(cfg["max_open"]):
+                    state = "segnale (%s) ma gia' %d posizioni aperte" % (sig["side"], opens)
+                else:
+                    c1 = await _desk_candles(sym, "1h")
+                    mv = DK.typical_move(sig["side"], c1, int(cfg["real_hours"]) ) if c1 else None
+                    tg, why, rr = TL.make_target(sig["side"], sig["entry"], sig["stop"], float(cfg["target_r"]), mv, float(cfg["min_r"]))
+                    if tg is None:
+                        state = "segnale %s scartato: %s" % (sig["side"], why)
+                        await _tst_event(sid, sym, "Segnale %s non aperto: %s" % (sig["side"], why))
+                    else:
+                        eq = await _tst_equity(sid, cfg)
+                        notional, mloss = TL.size(eq, float(cfg["risk_pct"]), sig["entry"], sig["stop"])
+                        if notional < 5.5:
+                            state = "segnale scartato: importo %.2f USDC sotto il minimo di 5,5" % notional
+                        else:
+                            now = datetime.now(timezone.utc)
+                            fill = sig["entry"]
+                            doc = {"id": str(uuid.uuid4()), "sid": sid, "symbol": sym, "status": "open", "side": sig["side"], "entry": fill,
+                                   "stop": sig["stop"], "target": tg, "rr": round(rr, 2), "notional": round(notional, 4), "max_loss": round(mloss, 4),
+                                   "poc": sig["poc"], "vol_ratio": round(sig["vol_ratio"], 2), "signal_ts": ts,
+                                   "opened_at": now.isoformat(), "opened_ts": now.timestamp()}
+                            await db.test_positions.insert_one(dict(doc))
+                            state = "APERTA %s" % sig["side"]
+                            await _tst_event(sid, sym, "APERTA %s a %.6g dopo rottura e ritest del POC %.6g (importo %.2f, stop %.6g, obiettivo %.6g = %.2f volte il rischio, perdita max %.2f)" % (
+                                sig["side"], fill, sig["poc"], notional, sig["stop"], tg, rr, mloss))
+            rows.append({"symbol": sym, "state": state})
+        except Exception as e:  # noqa: BLE001
+            rows.append({"symbol": sym, "state": "errore: %s" % str(e)[:60]})
+    await db.test_state.update_one({"_id": "watch_" + sid}, {"$set": {"at": datetime.now(timezone.utc).isoformat(), "rows": rows}}, upsert=True)
+
+
+async def tst_loop() -> None:
+    await asyncio.sleep(25)
+    last_scan = 0.0
+    while True:
+        try:
+            await tst_pass()
+            if time.time() - last_scan > 300:
+                last_scan = time.time()
+                for s in TST_STRATS:
+                    if (await _tst_cfg(s["id"]))["enabled"]:
+                        await tst_scan(s["id"])
+        except Exception as e:  # noqa: BLE001
+            logger.exception("Strategie in test: errore nel ciclo: %s", e)
+        await asyncio.sleep(10)
+
+
+@api.get("/tests/status")
+async def tst_status() -> dict[str, Any]:
+    out = []
+    for s in TST_STRATS:
+        sid = s["id"]
+        cfg = await _tst_cfg(sid)
+        opn = await db.test_positions.find({"sid": sid, "status": "open"}, {"_id": 0}).sort("opened_at", -1).to_list(20)
+        for p in opn:
+            cur = await _desk_price(p["symbol"]) or p["entry"]
+            p["current_price"] = cur
+            p["floating_pnl"] = round(TL.pnl(p["side"], p["entry"], cur, p["notional"]), 4)
+        cl = await db.test_positions.find({"sid": sid, "status": "closed"}, {"_id": 0}).sort("closed_at", -1).to_list(500)
+        wins = [c for c in cl if (c.get("pnl") or 0) > 0]
+        tot = sum(float(c.get("pnl") or 0.0) for c in cl)
+        gw = sum(float(c["pnl"]) for c in wins)
+        gl = -sum(float(c["pnl"]) for c in cl if (c.get("pnl") or 0) <= 0)
+        wt = await db.test_state.find_one({"_id": "watch_" + sid}, {"_id": 0}) or {}
+        ev = await db.test_events.find({"sid": sid}, {"_id": 0}).sort("at", -1).to_list(25)
+        out.append({"id": sid, "name": s["name"], "desc": s["desc"], "config": cfg, "open": opn, "closed": cl[:30],
+                    "stats": {"trades": len(cl), "wins": len(wins), "total": round(tot, 4), "equity": round(float(cfg["capital"]) + tot, 4),
+                              "profit_factor": round(gw / gl, 2) if gl > 0 else None},
+                    "watch": wt.get("rows", []), "watch_at": wt.get("at"), "events": ev})
+    return {"strategies": out}
+
+
+@api.post("/tests/config")
+async def tst_config(body: dict[str, Any]) -> dict[str, Any]:
+    sid = body.get("id")
+    if sid not in [s["id"] for s in TST_STRATS]:
+        raise HTTPException(status_code=400, detail="Strategia sconosciuta.")
+    upd: dict[str, Any] = {}
+    for k, v in body.items():
+        if k == "enabled":
+            upd[k] = bool(v)
+        elif k in TST_LIMITS:
+            try:
+                x = float(v)
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=400, detail="Numero non valido: %s" % k)
+            lo, hi = TST_LIMITS[k]
+            if not (lo <= x <= hi):
+                raise HTTPException(status_code=400, detail="%s deve stare tra %g e %g." % (k, lo, hi))
+            upd[k] = int(x) if k in ("max_open", "real_hours", "max_hours") else x
+    if upd:
+        await db.test_config.update_one({"_id": sid}, {"$set": upd}, upsert=True)
+        if "enabled" in upd:
+            await _tst_event(sid, "-", "Strategia %s" % ("ACCESA" if upd["enabled"] else "SPENTA (le posizioni aperte restano controllate fino alla chiusura)"))
+    return {"ok": True, "config": await _tst_cfg(sid)}
+
+
+@api.post("/tests/close/{pid}")
+async def tst_close_now(pid: str) -> dict[str, Any]:
+    p = await db.test_positions.find_one({"id": pid, "status": "open"}, {"_id": 0})
+    if not p:
+        raise HTTPException(status_code=404, detail="Posizione non trovata.")
+    cur = await _desk_price(p["symbol"])
+    if cur is None:
+        raise HTTPException(status_code=400, detail="Prezzo non disponibile.")
+    await _tst_close(p, "chiusura manuale", cur)
+    return {"ok": True}
+
+
+@api.post("/tests/reset/{sid}")
+async def tst_reset(sid: str) -> dict[str, Any]:
+    if sid not in [s["id"] for s in TST_STRATS]:
+        raise HTTPException(status_code=400, detail="Strategia sconosciuta.")
+    await db.test_positions.delete_many({"sid": sid})
+    await db.test_events.delete_many({"sid": sid})
+    await db.test_state.delete_many({"_id": "watch_" + sid})
+    _tst_scan_ts.clear()
+    return {"ok": True}
+
 
 
 app.include_router(api)

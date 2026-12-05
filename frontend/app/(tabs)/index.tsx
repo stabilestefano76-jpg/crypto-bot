@@ -42,6 +42,7 @@ const SHORTCUTS: { t: string; icon: any; route: string }[] = [
   { t: "Report", icon: "document-text", route: "/report" },
   { t: "Analisi e rischio", icon: "shield-checkmark", route: "/desk" },
   { t: "Terminale", icon: "terminal", route: "/terminal" },
+  { t: "Strategie in test", icon: "flask", route: "/tests" },
   { t: "Strategie", icon: "apps", route: "/strategies" },
   { t: "Academy", icon: "school", route: "/academy" },
 ];
