@@ -7822,9 +7822,26 @@ async def desk_pending_pass() -> None:
         cur = await _desk_price(o["symbol"])
         if cur is None:
             continue
-        reached = cur >= o["level"] if o["side"] == "short" else cur <= o["level"]
-        if not reached:
-            continue
+        if dc.get("fvg_reject"):
+            try:
+                _c1 = await _desk_candles(o["symbol"], "1h")
+                _v, _why, _stage = DK.fvg_reject(o["side"], float(o["level"]), _c1, float(o["created_ts"]))
+            except Exception:  # noqa: BLE001
+                continue
+            if _v == "wait":
+                if _stage == "prova" and o.get("rej_stage") != "prova":
+                    await db.desk_pending.update_one({"id": o["id"], "status": "waiting"}, {"$set": {"rej_stage": "prova"}})
+                    await _desk_event(o["symbol"], "Ordine %s: %s." % (o["side"], _why))
+                continue
+            if _v == "cancel":
+                await db.desk_pending.update_one({"id": o["id"], "status": "waiting"}, {"$set": {"status": "cancelled", "why": _why}})
+                await _desk_event(o["symbol"], "Ordine in attesa %s cancellato: %s." % (o["side"], _why))
+                continue
+            await _desk_event(o["symbol"], "Ordine %s: %s." % (o["side"], _why))
+        else:
+            reached = cur >= o["level"] if o["side"] == "short" else cur <= o["level"]
+            if not reached:
+                continue
         r = await db.desk_pending.update_one({"id": o["id"], "status": "waiting"}, {"$set": {"status": "triggered", "triggered_at": datetime.now(timezone.utc).isoformat()}})
         if not r.modified_count:
             continue
@@ -7966,7 +7983,7 @@ async def desk_set_config(body: dict[str, Any]) -> dict[str, Any]:
                 if not (lo <= v <= hi):
                     raise ValueError("%s deve stare tra %g e %g." % (k, lo, hi))
                 new[k] = int(v) if k in DK.INT_KEYS else v
-        for k in ("auto_enabled", "be_after_tp1", "scan_enabled", "rank_on", "stop_struct", "fvg_hold", "limit_entry", "vol_confirm", "poc_target", "term_limit"):
+        for k in ("auto_enabled", "fvg_reject", "be_after_tp1", "scan_enabled", "rank_on", "stop_struct", "fvg_hold", "limit_entry", "vol_confirm", "poc_target", "term_limit"):
             if k in body:
                 new[k] = bool(body[k])
         if "capital" in body:

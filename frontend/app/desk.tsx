@@ -231,6 +231,11 @@ export default function DeskScreen() {
           <Text style={styles.note}>Acceso: il POC è il prezzo dove si è scambiato più volume nell'ultimo mese circa. Se è nella direzione dell'operazione e lontano almeno 1 volta il rischio, diventa l'obiettivo (massimo 2,5 volte il rischio). Altrimenti il bot non apre.</Text>
           {autoField("Stop strutturale: distanza massima dello stop (in ATR, da 2,5 a 8)", "stop_max_atr")}
           {autoField("Massimo nella stessa direzione (long o short, da 1 a 6)", "max_same_dir")}
+          <View style={styles.row}>
+            <Text style={styles.line}>Conferma del rifiuto sul FVG</Text>
+            <Switch value={!!st.config.fvg_reject} disabled={busy} onValueChange={(v) => setAuto({ fvg_reject: v })} testID="desk-reject-switch" />
+          </View>
+          <Text style={styles.note}>Serve l'entrata paziente accesa. Acceso: quando il prezzo tocca il 50% del FVG il bot NON apre subito. Short: se la candela a 1 ora tocca il 50% ma chiude sotto, aspetta la candela dopo: se è rossa e chiude sotto, apre. Se una candela chiude sopra il 50%, annulla (il prezzo non è stato rifiutato). Long: tutto al contrario (serve una candela verde). Se in 3 ore non arriva la conferma, annulla.</Text>
           {autoField("Lotti (1-3)", "lots")}
           {autoField("Primo lotto chiuso quando il guadagno vale (volte il rischio, da 0,3 a 3)", "tp1_r")}
           {autoField("Attesa su una moneta dopo una chiusura (minuti, da 0 a 1440)", "cooldown_min")}

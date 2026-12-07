@@ -15,6 +15,7 @@ DEFAULTS: dict[str, Any] = {
     "poc_target": False,         # obiettivo = POC del volume (ultimi ~30 giorni)
     "term_limit": True,          # Terminale: scarta i segnali con obiettivo oltre il movimento tipico reale
     "term_hours": 48.0,          # su quante ore si misura il movimento tipico
+    "fvg_reject": False,       # conferma del rifiuto sul FVG: dopo il tocco del 50% aspetta la candela di conferma a 1 ora
     "limit_entry": False,        # entrata paziente: ordine in attesa sul 50% del FVG invece di entrare subito
     "fvg_hold": False,           # tiene aperta l'operazione se il ritracciamento chiude prima del 50% del FVG
     "stop_struct": False,        # stop oltre la struttura (ultimo massimo/minimo di 30 ore) invece del limite di 2,5 ATR
@@ -395,3 +396,40 @@ def rank_scan(rows: list[dict], top: int) -> list[dict]:
     good = [r for r in rows if r["bias"] in ("long", "short")]
     good.sort(key=lambda r: r["quality"], reverse=True)
     return good[: max(1, int(top))]
+
+
+def fvg_reject(side: str, level: float, candles_1h: list[list[float]], created_ts: float, max_wait: int = 3) -> tuple[str, str, str]:
+    """Conferma del RIFIUTO sul 50% del FVG, con candele a 1 ora CHIUSE dopo la creazione dell'ordine.
+    Short: una candela tocca il livello ma CHIUDE sotto (candela di prova); la candela SUCCESSIVA deve essere rossa e chiudere sotto il livello -> 'open'.
+    Se una candela chiude oltre il livello (sopra per lo short) -> 'cancel'. Long: tutto al contrario (la successiva deve essere verde).
+    Ritorna (verdetto 'wait'|'open'|'cancel', frase, fase 'cerco'|'prova')."""
+    up = side == "long"
+    test_i = None
+    n = len(candles_1h)
+    for i, c in enumerate(candles_1h):
+        t = float(c[0])
+        t = t / 1000.0 if t > 1e11 else t
+        if t + 3600.0 <= created_ts - 3600.0 or t + 3600.0 <= created_ts:
+            continue                                       # candela finita prima della creazione dell'ordine
+        o, cl, h, l = c[1], c[2], c[3], c[4]
+        beyond = cl < level if up else cl > level          # chiusura dalla parte SBAGLIATA del livello
+        if test_i is None:
+            touched = l <= level if up else h >= level
+            if not touched:
+                continue
+            if beyond:
+                return "cancel", "la candela a 1 ora ha chiuso %s il 50%% del FVG (%.6g): il prezzo non e' stato rifiutato, niente %s" % ("sotto" if up else "sopra", level, side), "cerco"
+            test_i = i
+            continue
+        if beyond:
+            return "cancel", "dopo la prova la candela ha chiuso %s il 50%% del FVG (%.6g): niente %s" % ("sotto" if up else "sopra", level, side), "prova"
+        confirm = cl > o if up else cl < o                 # verde per il long, rossa per lo short
+        if confirm:
+            if i < n - 2:
+                return "cancel", "conferma troppo vecchia (non entro in ritardo)", "prova"
+            return "open", "rifiuto confermato: candela %s dopo la prova, chiusa %s il 50%% del FVG (%.6g)" % ("verde" if up else "rossa", "sopra" if up else "sotto", level), "prova"
+        if i - test_i >= max_wait:
+            return "cancel", "nessuna candela di conferma entro %d ore: annullo" % max_wait, "prova"
+    if test_i is not None:
+        return "wait", "il prezzo ha toccato il 50%% del FVG (%.6g) senza chiudere oltre: aspetto la candela %s di conferma" % (level, "verde" if up else "rossa"), "prova"
+    return "wait", "aspetto che il prezzo tocchi il 50%% del FVG (%.6g)" % level, "cerco"

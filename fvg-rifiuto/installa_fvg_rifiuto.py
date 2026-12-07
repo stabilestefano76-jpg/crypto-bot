@@ -18,7 +18,10 @@ LE = '    "limit_entry": False,'
 BK = 'for k in ("auto_enabled", '
 OLD_R = '        reached = cur >= o["level"] if o["side"] == "short" else cur <= o["level"]\n        if not reached:\n            continue\n'
 TY = "stop_struct?: boolean;"
-UI = '          <View style={styles.row}>\n            <Text style={styles.line}>Obiettivo realistico (non oltre il movimento tipico)</Text>'
+UIS = ['          <View style={styles.row}>\n            <Text style={styles.line}>Obiettivo realistico (non oltre il movimento tipico)</Text>',
+       '          {autoField("Lotti (1-3)", "lots")}\n',
+       '          <Pressable style={[styles.btn, { opacity: busy || !af ? 0.4 : 1 }]} disabled={busy || !af} onPress={saveAutoNums}>']
+UI = next((u for u in UIS if d.count(u) == 1), UIS[0])
 for name, t, an in (("limiti", l, LE), ("interruttori", s, BK), ("attesa", s, OLD_R), ("tipi", a, TY), ("pagina", d, UI)):
     if t.count(an) != 1:
         raise SystemExit("STOP: punto di aggancio '%s' non trovato esattamente una volta. Non tocco nulla." % name)
