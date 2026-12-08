@@ -236,6 +236,16 @@ export default function DeskScreen() {
             <Switch value={!!st.config.fvg_reject} disabled={busy} onValueChange={(v) => setAuto({ fvg_reject: v })} testID="desk-reject-switch" />
           </View>
           <Text style={styles.note}>Serve l'entrata paziente accesa. Acceso: quando il prezzo tocca il 50% del FVG il bot NON apre subito. Short: se la candela a 1 ora tocca il 50% ma chiude sotto, aspetta la candela dopo: se è rossa e chiude sotto, apre. Se una candela chiude sopra il 50%, annulla (il prezzo non è stato rifiutato). Long: tutto al contrario (serve una candela verde). Se in 3 ore non arriva la conferma, annulla.</Text>
+          <View style={styles.row}>
+            <Text style={styles.line}>FVG principale (il più grande, non ancora toccato)</Text>
+            <Switch value={!!st.config.fvg_main} disabled={busy} onValueChange={(v) => setAuto({ fvg_main: v })} testID="desk-main-switch" />
+          </View>
+          <Text style={styles.note}>Acceso: l'ordine in attesa usa il FVG più grande delle ultime ore (il cui 50% non è ancora stato toccato) invece del più vicino al prezzo.</Text>
+          <View style={styles.row}>
+            <Text style={styles.line}>Obiettivo sulla prossima zona</Text>
+            <Switch value={!!st.config.target_zone} disabled={busy} onValueChange={(v) => setAuto({ target_zone: v })} testID="desk-zone-switch" />
+          </View>
+          <Text style={styles.note}>Acceso: l'obiettivo sta sul prossimo supporto (short) o resistenza (long): un FVG opposto non riempito o un minimo/massimo di swing, un po' prima della zona. Vale solo se dà tra 1,5 e 4 volte il rischio; altrimenti resta l'obiettivo di prima.</Text>
           {autoField("Lotti (1-3)", "lots")}
           {autoField("Primo lotto chiuso quando il guadagno vale (volte il rischio, da 0,3 a 3)", "tp1_r")}
           {autoField("Attesa su una moneta dopo una chiusura (minuti, da 0 a 1440)", "cooldown_min")}

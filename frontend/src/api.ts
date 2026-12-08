@@ -820,7 +820,7 @@ export type DeskRow = {
 export type DeskConfig = {
   symbols: string[]; capital: number; risk_pct: number; max_leverage: number; funding_day_pct: number; max_open: number; max_same_dir?: number;
   auto_enabled: boolean; auto_leverage: number; auto_risk_pct: number; max_total_risk_pct: number; daily_loss_pct: number;
-  max_trades_day: number; cooldown_min: number; lots: number; tp1_r: number; be_after_tp1: boolean; stop_struct?: boolean; fvg_reject?: boolean; vol_confirm?: boolean; poc_target?: boolean; term_limit?: boolean; term_hours?: number; limit_entry?: boolean; fvg_hold?: boolean; stop_max_atr?: number; rank_on?: boolean; streak_pause: number; streak_pause_h: number;
+  max_trades_day: number; cooldown_min: number; lots: number; tp1_r: number; be_after_tp1: boolean; stop_struct?: boolean; fvg_main?: boolean; target_zone?: boolean; fvg_reject?: boolean; vol_confirm?: boolean; poc_target?: boolean; term_limit?: boolean; term_hours?: number; limit_entry?: boolean; fvg_hold?: boolean; stop_max_atr?: number; rank_on?: boolean; streak_pause: number; streak_pause_h: number;
   scan_enabled: boolean; scan_top: number; scan_pool: number; scan_min_volume: number; scan_every_min: number;
 };
 export type DeskScanRow = { symbol: string; bias: string; score: number; volume: number; price: number; change24h: number; checks_ok: boolean; why?: string | null; rr?: number | null; quality: number };

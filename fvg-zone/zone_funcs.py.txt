@@ -1,0 +1,67 @@
+
+
+def fvg_pick(side: str, candles: list[list[float]], price: float, main: bool = False, max_dist: float = 0.0, tol: Optional[float] = None, lookback: int = 60) -> Optional[dict[str, float]]:
+    """FVG di riferimento. main=False: come prima (il piu' recente). main=True: il FVG PRINCIPALE = il buco piu' grande (in ATR) delle ultime ore,
+    nella direzione giusta, il cui 50% non e' ancora stato toccato dopo la sua formazione, entro max_dist dal prezzo (0 = senza limite)."""
+    if not main:
+        return fvg_ref(side, candles, price)
+    a = atr(candles)
+    cs = candles[:-1][-(lookback + 2):]
+    if not a or a <= 0:
+        return None
+    tol = 0.5 * a if tol is None else tol           # senza indicazione: un po' di tolleranza (il prezzo e' appena arrivato sul livello)
+    best, best_sz = None, 0.0
+    for k in range(len(cs) - 1, 1, -1):
+        if side == "short":
+            lo, hi = cs[k][3], cs[k - 2][4]
+        else:
+            lo, hi = cs[k - 2][3], cs[k][4]
+        if hi <= lo:
+            continue
+        mid = (lo + hi) / 2.0
+        if side == "short":
+            if mid <= price - tol or (max_dist > 0 and mid - price > max_dist) or any(cs[j][3] >= mid for j in range(k + 1, len(cs))):
+                continue
+        else:
+            if mid >= price + tol or (max_dist > 0 and price - mid > max_dist) or any(cs[j][4] <= mid for j in range(k + 1, len(cs))):
+                continue
+        sz = (hi - lo) / a
+        if sz >= 0.25 and sz > best_sz:
+            best, best_sz = {"lo": lo, "hi": hi, "mid": mid}, sz
+    return best
+
+
+def target_zone(side: str, candles: list[list[float]], price: float, risk_dist: float, a: float, min_r: float = 1.5, max_r: float = 4.0,
+                lookback: int = 250) -> Optional[dict[str, Any]]:
+    """Obiettivo sulla prossima ZONA OPPOSTA: per lo short il primo supporto sotto il prezzo (FVG rialzista non ancora riempito o minimo di swing non violato),
+    per il long la prima resistenza sopra. L'obiettivo sta 0,1 ATR PRIMA della zona. Vale solo se da' tra min_r e max_r volte il rischio. Sceglie la zona piu' vicina."""
+    cs = candles[:-1][-lookback:]
+    n = len(cs)
+    if n < 20 or risk_dist <= 0 or a <= 0:
+        return None
+    cands: list[tuple[float, str]] = []
+    for k in range(2, n):
+        if side == "short":
+            lo, hi = cs[k - 2][3], cs[k][4]                      # FVG rialzista: bordo alto = prima cosa che il prezzo incontra scendendo
+            if hi > lo and hi < price and all(cs[j][4] > lo for j in range(k + 1, n)):
+                cands.append((hi + 0.1 * a, "FVG rialzista"))
+        else:
+            lo, hi = cs[k][3], cs[k - 2][4]                      # FVG ribassista: bordo basso
+            if hi > lo and lo > price and all(cs[j][3] < hi for j in range(k + 1, n)):
+                cands.append((lo - 0.1 * a, "FVG ribassista"))
+    for i in range(4, n - 4):
+        if side == "short":
+            v = cs[i][4]
+            if v < price and v == min(x[4] for x in cs[i - 4:i + 5]) and all(cs[j][4] >= v for j in range(i + 1, n)):
+                cands.append((v + 0.1 * a, "minimo di swing"))
+        else:
+            v = cs[i][3]
+            if v > price and v == max(x[3] for x in cs[i - 4:i + 5]) and all(cs[j][3] <= v for j in range(i + 1, n)):
+                cands.append((v - 0.1 * a, "massimo di swing"))
+    best = None
+    for tg, nm in cands:
+        d = (price - tg) if side == "short" else (tg - price)
+        r = d / risk_dist
+        if min_r <= r <= max_r and (best is None or r < best["r"]):
+            best = {"target": tg, "r": r, "why": "%s a %.6g" % (nm, tg)}
+    return best

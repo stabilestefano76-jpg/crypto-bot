@@ -7479,6 +7479,17 @@ async def _desk_build(symbol: str, leverage: float, risk_pct: float, dc: dict[st
                 pl["poc"] = _pr[0]
             elif _pr:
                 extra.append("POC (%.6g) non e' nella direzione giusta o e' a meno di 1 volta il rischio: nessun obiettivo realistico" % _pr[0])
+        if dc.get("target_zone") and pl.get("risk_pct_price"):
+            _rk = price * pl["risk_pct_price"] / 100.0
+            _tz = DK.target_zone(side, frames["1h"], price, _rk, a1)
+            if _tz:
+                _td = abs(_tz["target"] - price)
+                _gf = _td / price
+                pl["target"] = _tz["target"]
+                pl["gain_pct_price"] = _gf * 100.0
+                pl["rr"] = _td / _rk
+                pl["expected_gain"] = pl["notional"] * (_gf - pl["cost_pct"] / 100.0)
+                pl["zone"] = _tz["why"]
         if dc.get("vol_confirm"):
             _vo, _vr = DK.vol_ok(frames["4h"])
             if not _vo:
@@ -7682,7 +7693,7 @@ async def _desk_open_core(symbol: str, side: str, lev: float, rp: float, force: 
         if dc.get("fvg_hold") and auto:
             doc["fvg_hold"] = True
             try:
-                _fv = DK.fvg_ref(side, await _desk_candles(symbol, "1h"), price)
+                _fv = DK.fvg_pick(side, await _desk_candles(symbol, "1h"), price, bool(dc.get("fvg_main")))
             except Exception:  # noqa: BLE001
                 _fv = None
             if _fv:
@@ -7786,7 +7797,7 @@ async def _desk_auto_try(sym: str, bias: str, dc: dict[str, Any], cfg: Config) -
     cs = await _desk_candles(sym, "1h")
     price = await _desk_price(sym)
     a1 = DK.atr(cs) if cs else None
-    fv = DK.fvg_ref(bias, cs, price) if (cs and price and a1) else None
+    fv = DK.fvg_pick(bias, cs, price, bool(dc.get("fvg_main")), PEND_MAX_ATR * a1, 0.0) if (cs and price and a1) else None
     if not fv or abs(fv["mid"] - price) > PEND_MAX_ATR * a1 or abs(fv["mid"] - price) < 0.2 * a1:
         key = "pend|" + sym
         st = await db.desk_state.find_one({"_id": key}) or {}
@@ -7983,7 +7994,7 @@ async def desk_set_config(body: dict[str, Any]) -> dict[str, Any]:
                 if not (lo <= v <= hi):
                     raise ValueError("%s deve stare tra %g e %g." % (k, lo, hi))
                 new[k] = int(v) if k in DK.INT_KEYS else v
-        for k in ("auto_enabled", "fvg_reject", "be_after_tp1", "scan_enabled", "rank_on", "stop_struct", "fvg_hold", "limit_entry", "vol_confirm", "poc_target", "term_limit"):
+        for k in ("auto_enabled", "fvg_main", "target_zone", "fvg_reject", "be_after_tp1", "scan_enabled", "rank_on", "stop_struct", "fvg_hold", "limit_entry", "vol_confirm", "poc_target", "term_limit"):
             if k in body:
                 new[k] = bool(body[k])
         if "capital" in body:
