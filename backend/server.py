@@ -7463,7 +7463,7 @@ async def _desk_build(symbol: str, leverage: float, risk_pct: float, dc: dict[st
                           max_loss_usdc=None,
                           max_stop_atr=(float(dc.get("stop_max_atr") or 4.0) if dc.get("stop_struct") else 2.5), lookback=(30 if dc.get("stop_struct") else 20))
         extra: list[str] = []
-        if dc.get("poc_target") and pl.get("risk_pct_price"):
+        if False and dc.get("poc_target") and pl.get("risk_pct_price"):  # POC come obiettivo tolto
             _pr = DK.vprofile(frames["4h"])
             _rk = price * pl["risk_pct_price"] / 100.0
             _sg = 1 if side == "long" else -1
