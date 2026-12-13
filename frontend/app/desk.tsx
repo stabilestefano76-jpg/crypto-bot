@@ -50,7 +50,7 @@ export default function DeskScreen() {
       setAf((c) => c ?? {
         auto_leverage: String(s.config.auto_leverage), auto_risk_pct: String(s.config.auto_risk_pct),
         max_total_risk_pct: String(s.config.max_total_risk_pct), daily_loss_pct: String(s.config.daily_loss_pct),
-        max_trades_day: String(s.config.max_trades_day), max_open: String(s.config.max_open), term_hours: String(s.config.term_hours ?? 48), stop_max_atr: String(s.config.stop_max_atr ?? 4), max_same_dir: String(s.config.max_same_dir ?? 3), lots: String(s.config.lots), tp1_r: String(s.config.tp1_r),
+        max_trades_day: String(s.config.max_trades_day), max_open: String(s.config.max_open), term_hours: String(s.config.term_hours ?? 48), stop_max_atr: String(s.config.stop_max_atr ?? 4), pend_hours: String(s.config.pend_hours ?? 12), max_same_dir: String(s.config.max_same_dir ?? 3), lots: String(s.config.lots), tp1_r: String(s.config.tp1_r),
         cooldown_min: String(s.config.cooldown_min), scan_top: String(s.config.scan_top), scan_pool: String(s.config.scan_pool),
         scan_min_volume: String(s.config.scan_min_volume), scan_every_min: String(s.config.scan_every_min),
       });
@@ -224,6 +224,7 @@ export default function DeskScreen() {
             <Switch value={!!st.config.vol_confirm} disabled={busy} onValueChange={(v) => setAuto({ vol_confirm: v })} testID="desk-vol-switch" />
           </View>
           <Text style={styles.note}>Acceso: il bot apre solo se l'ultima candela a 4 ore ha un volume almeno 1,2 volte la media delle 20 precedenti.</Text>
+          {autoField("Durata ordine in attesa (ore, da 4 a 96)", "pend_hours")}
           {autoField("Stop strutturale: distanza massima dello stop (in ATR, da 2,5 a 8)", "stop_max_atr")}
           {autoField("Massimo nella stessa direzione (long o short, da 1 a 6)", "max_same_dir")}
           <View style={styles.row}>

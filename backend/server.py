@@ -7807,9 +7807,9 @@ async def _desk_auto_try(sym: str, bias: str, dc: dict[str, Any], cfg: Config) -
         return None
     now = time.time()
     await db.desk_pending.insert_one({"id": str(uuid.uuid4()), "symbol": sym, "side": bias, "level": float(fv["mid"]), "price_at": float(price),
-                                      "created_ts": now, "expires_ts": now + PEND_HOURS * 3600, "status": "waiting",
+                                      "created_ts": now, "expires_ts": now + float(dc.get("pend_hours") or PEND_HOURS) * 3600, "status": "waiting",
                                       "created_at": datetime.now(timezone.utc).isoformat()})
-    await _desk_event(sym, "ORDINE IN ATTESA %s: aspetto il prezzo a %.6g (50%% del FVG), ora e' %.6g. Scade tra %d ore." % (bias, fv["mid"], price, int(PEND_HOURS)))
+    await _desk_event(sym, "ORDINE IN ATTESA %s: aspetto il prezzo a %.6g (50%% del FVG), ora e' %.6g. Scade tra %d ore." % (bias, fv["mid"], price, int(float(dc.get("pend_hours") or PEND_HOURS))))
     return None
 
 
